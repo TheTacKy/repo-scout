@@ -38,6 +38,11 @@ describe('repository discovery', () => {
     ]);
     expect(result.map(item => item.id).sort()).toEqual([1, 2]);
   });
+  it.each([[1, 3], [2, 6], [3, 6], [4, 4], [5, 5]])('with %i languages makes %i GitHub searches', async (languages, searches) => {
+    search.mockResolvedValue([]);
+    await findRepos({ ...persona, stack: ['a', 'b', 'c', 'd', 'e'].slice(0, languages), extracted_keywords: ['x', 'y', 'z'] });
+    expect(search).toHaveBeenCalledTimes(searches);
+  });
   it('supports searches without a language selection', async () => {
     search.mockResolvedValue([repo]);
     await expect(findRepos({ ...persona, stack: [] })).resolves.toEqual([repo]);

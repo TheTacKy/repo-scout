@@ -4,7 +4,7 @@ import type { UserProfile, Repository, IssueStates, MatchResponse, IssuesRespons
 import Cookies from 'js-cookie'
 import RepositoryList from '../components/RepositoryList'
 import Pagination from '../components/Pagination'
-import LanguageAutocomplete from '../components/LanguageAutocomplete'
+import LanguageAutocomplete, { MAX_LANGUAGES } from '../components/LanguageAutocomplete'
 
 const API = (import.meta.env.VITE_API_URL ?? (import.meta.env.PROD ? '' : 'http://localhost:8000')).replace(/\/$/, '')
 const SIZE = 12
@@ -14,7 +14,7 @@ function initialProfile(): UserProfile {
   try {
     const saved: unknown = JSON.parse(Cookies.get('formData') || 'null')
     if (saved && typeof saved === 'object' && 'tech_stack' in saved && Array.isArray(saved.tech_stack) && saved.tech_stack.every((x: unknown) => typeof x === 'string') && 'interests' in saved && typeof saved.interests === 'string' && 'skill_level' in saved && typeof saved.skill_level === 'string' && 'open_source_experience' in saved && typeof saved.open_source_experience === 'string') {
-      return { tech_stack: saved.tech_stack, interests: saved.interests, skill_level: saved.skill_level, open_source_experience: saved.open_source_experience }
+      return { tech_stack: saved.tech_stack.slice(0, MAX_LANGUAGES), interests: saved.interests, skill_level: saved.skill_level, open_source_experience: saved.open_source_experience }
     }
   } catch { /* Ignore outdated saved preferences. */ }
   return defaults

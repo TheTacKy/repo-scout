@@ -1,5 +1,6 @@
 import cors from "@fastify/cors";
-import Fastify from "fastify";
+import rateLimit, { normalizeIP } from "@fastify/rate-limit";
+import Fastify, { type FastifyError, type FastifyReply, type FastifyRequest } from "fastify";
 import fastifyStatic from "@fastify/static";
 import { fetchIssues, mapWithConcurrency, serializeIssues } from "../services/issue-service.js";
 import { runMatcher } from "../services/matcher-service.js";
@@ -8,37 +9,78 @@ import { GitHubSearchError } from "../clients/github-search-error.js";
 
 interface IssuesRequest { repositories: string[]; experience: string }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
+const text = (maxLength: number) => ({ type: "string", maxLength });
 
-function isProfile(value: unknown): value is UserProfile {
-  return isRecord(value)
-    && Array.isArray(value.tech_stack)
-    && value.tech_stack.every((item) => typeof item === "string")
-    && typeof value.interests === "string"
-    && typeof value.skill_level === "string"
-    && typeof value.open_source_experience === "string";
+const profileSchema = {
+  type: "object",
+  required: ["tech_stack", "interests", "skill_level", "open_source_experience"],
+  properties: {
+    tech_stack: { type: "array", maxItems: 5, items: text(50) },
+    interests: text(2_000),
+    skill_level: text(50),
+    open_source_experience: text(50),
+  },
+};
+
+// Names become part of a GitHub API path, so "." and ".." must never get through.
+const issuesSchema = {
+  type: "object",
+  required: ["repositories", "experience"],
+  properties: {
+    repositories: {
+      type: "array",
+      maxItems: 20,
+      items: { type: "string", pattern: "^[A-Za-z0-9_-]{1,100}/(?!\\.{1,2}$)[A-Za-z0-9._-]{1,100}$" },
+    },
+    experience: text(50),
+  },
+};
+
+// Lambda Web Adapter overwrites this header on every request, so it can be trusted there and nowhere else.
+function clientIp(request: FastifyRequest): string {
+  if (process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    try {
+      const ip: unknown = JSON.parse(String(request.headers["x-amzn-request-context"]))?.http?.sourceIp;
+      if (typeof ip === "string" && ip) return normalizeIP(ip);
+    } catch { /* Fall back to the connection address. */ }
+  }
+  return normalizeIP(request.ip);
 }
 
-function isIssuesRequest(value: unknown): value is IssuesRequest {
-  return isRecord(value)
-    && Array.isArray(value.repositories)
-    && value.repositories.every((item) => typeof item === "string")
-    && typeof value.experience === "string";
+function sendError(error: FastifyError | GitHubSearchError | null, request: FastifyRequest, reply: FastifyReply) {
+  if (error instanceof GitHubSearchError) {
+    return reply.code(error.statusCode).send({ code: error.code, detail: error.message });
+  }
+  if (error?.validation) {
+    const detail = request.routeOptions.url === "/match"
+      ? "Please use up to 5 languages and 2,000 characters of interests."
+      : "We couldn’t read that request.";
+    return reply.code(422).send({ code: "INVALID_REQUEST", detail });
+  }
+  const status = error?.statusCode ?? 500;
+  if (status === 429) {
+    const seconds = Number(reply.getHeader("retry-after")) || 60;
+    return reply.code(429).send({ code: "RATE_LIMITED", detail: `You’re going a little fast. Please try again in ${seconds} second${seconds === 1 ? "" : "s"}.` });
+  }
+  if (status === 413) return reply.code(413).send({ code: "REQUEST_TOO_LARGE", detail: "That request is too large." });
+  if (status >= 400 && status < 500) return reply.code(status).send({ code: "INVALID_REQUEST", detail: "We couldn’t read that request." });
+  console.error("[HTTP] unexpected error", error);
+  return reply.code(500).send({ code: "INTERNAL_ERROR", detail: "Something went wrong. Please try again." });
 }
 
 export function buildApp(staticRoot = process.env.STATIC_ROOT) {
-  const app = Fastify({ logger: false });
+  const app = Fastify({ logger: false, bodyLimit: 32_768, frameworkErrors: sendError });
+  app.setErrorHandler(sendError);
   app.get("/health", async () => ({ status: "ok" }));
   if (staticRoot) {
     app.register(fastifyStatic, { root: staticRoot });
-    app.setNotFoundHandler((request, reply) => {
-      if ((request.method === "GET" || request.method === "HEAD") && request.url.split("?")[0] === "/search") {
-        return reply.sendFile("index.html");
-      }
-      return reply.code(404).send({ error: "Not found" });
-    });
   }
+  app.setNotFoundHandler((request, reply) => {
+    if (staticRoot && (request.method === "GET" || request.method === "HEAD") && request.url.split("?")[0] === "/search") {
+      return reply.sendFile("index.html");
+    }
+    return reply.code(404).send({ code: "NOT_FOUND", detail: "Not found." });
+  });
   app.register(cors, {
     origin: ["http://localhost:5173", "http://127.0.0.1:5173"],
     methods: ["POST"],
@@ -57,33 +99,30 @@ export function buildApp(staticRoot = process.env.STATIC_ROOT) {
     }
   });
 
-  app.post("/match", async (request, reply) => {
-    if (!isProfile(request.body)) return reply.code(422).send({ detail: "Invalid user profile" });
-    const query = request.query as { include_issues?: string };
-    try {
-      return await runMatcher(request.body, query.include_issues !== "false");
-    } catch (error) {
-      if (error instanceof GitHubSearchError) {
-        return reply.code(error.statusCode).send({ code: error.code, detail: error.message });
-      }
-      throw error;
-    }
-  });
+  // Counted per visitor and per running instance; an instance cap must bound the total.
+  app.register(rateLimit, { global: false, keyGenerator: clientIp });
+  app.register(async (api) => {
+    api.post<{ Body: UserProfile; Querystring: { include_issues?: string } }>("/match", {
+      schema: { body: profileSchema },
+      config: { rateLimit: { max: 10, timeWindow: 60_000 } },
+    }, (request) => runMatcher(request.body, request.query.include_issues !== "false"));
 
-  app.post("/issues/batch", async (request, reply) => {
-    if (!isIssuesRequest(request.body)) return reply.code(422).send({ detail: "Invalid issues request" });
-    const body = request.body;
-    const entries = await mapWithConcurrency(body.repositories, 20, async (fullName) => {
-      if (!fullName.includes("/")) return [fullName, []] as const;
-      const [owner, ...nameParts] = fullName.split("/");
-      try {
-        const issues = await fetchIssues({ owner: { login: owner! }, name: nameParts.join("/") }, body.experience);
-        return [fullName, serializeIssues(issues)] as const;
-      } catch {
-        return [fullName, []] as const;
-      }
+    api.post<{ Body: IssuesRequest }>("/issues/batch", {
+      schema: { body: issuesSchema },
+      config: { rateLimit: { max: 30, timeWindow: 60_000 } },
+    }, async (request) => {
+      const { repositories, experience } = request.body;
+      const entries = await mapWithConcurrency(repositories, 20, async (fullName) => {
+        const [owner, name] = fullName.split("/") as [string, string];
+        try {
+          return [[fullName, serializeIssues(await fetchIssues({ owner: { login: owner }, name }, experience))]] as const;
+        } catch {
+          // Leaving the repository out tells the page to offer a retry.
+          return [];
+        }
+      });
+      return { issues: Object.fromEntries(entries.flat()) };
     });
-    return { issues: Object.fromEntries(entries) };
   });
 
   return app;

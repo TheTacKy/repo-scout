@@ -44,6 +44,19 @@ OPENAI_API_KEY=your_openai_api_key
 REDIS_URL=redis://localhost:6379/0
 ```
 
+Use a GitHub token with read-only access to public repositories: anyone who can
+reach the app can request issues through it. `OPENAI_MODEL` is optional and
+defaults to `gpt-6-luna`.
+
+## Limits and errors
+
+Each visitor can make 10 searches and 30 issue requests per minute. A search
+accepts up to 5 languages and 2,000 characters of interests. Errors are returned as
+`{ "code": "...", "detail": "..." }`; a 429 also sets `Retry-After`.
+
+Limits are counted in memory, separately on each running instance. On AWS, also set
+Lambda reserved concurrency and a spending limit in OpenAI.
+
 To run the entire backend test suite:
 
 ```bash

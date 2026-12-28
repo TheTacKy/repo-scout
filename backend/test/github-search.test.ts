@@ -3,7 +3,7 @@ const mocks = vi.hoisted(() => ({ request: vi.fn(), getJson: vi.fn(), setJson: v
 vi.mock('undici', () => ({ Agent: class {}, request: mocks.request }));
 vi.mock('../src/clients/redis-client.js', () => ({ getJson: mocks.getJson, setJson: mocks.setJson }));
 vi.mock('../src/config/environment.js', () => ({ config: { githubToken: '' } }));
-import { searchRepositories } from '../src/clients/github-client.js';
+import { getOpenIssues, searchRepositories } from '../src/clients/github-client.js';
 beforeEach(() => { vi.resetAllMocks(); mocks.getJson.mockResolvedValue(null); });
 function response(status: number, data: unknown) { return { statusCode: status, headers: {}, body: { json: async () => data } }; }
 describe('GitHub repository search', () => {
@@ -26,5 +26,16 @@ describe('GitHub repository search', () => {
   it('reports network failures rather than empty recommendations', async () => {
     mocks.request.mockRejectedValue(new Error('network down'));
     await expect(searchRepositories('python')).rejects.toMatchObject({ code: 'GITHUB_CONNECTION_FAILED' });
+  });
+});
+describe('open issues', () => {
+  it.each([401, 403, 429, 500])('reports HTTP %s instead of pretending there are no issues', async (status) => {
+    mocks.request.mockResolvedValue(response(status, {}));
+    await expect(getOpenIssues('owner', 'repo')).rejects.toThrow();
+    expect(mocks.setJson).not.toHaveBeenCalled();
+  });
+  it.each([301, 404, 410, 451])('treats HTTP %s as a repository without issues', async (status) => {
+    mocks.request.mockResolvedValue(response(status, {}));
+    await expect(getOpenIssues('owner', 'repo')).resolves.toEqual([]);
   });
 });

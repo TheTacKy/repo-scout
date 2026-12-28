@@ -4,10 +4,13 @@ import { mapWithConcurrency } from "./issue-service.js";
 
 const MAX_KEYWORDS = 3;
 const MAX_REPOS_PER_KEYWORD = 30;
+// GitHub allows 30 searches a minute for the whole app, so one visitor's search may use only a few.
+const MAX_SEARCHES = 6;
 
 export async function findRepos(persona: Persona): Promise<GitHubRepo[]> {
-  const keywords = persona.extracted_keywords.slice(0, MAX_KEYWORDS);
   const languages = new Set(persona.stack.map((language) => language.trim().toLowerCase()).filter(Boolean));
+  const keywordLimit = Math.max(1, Math.min(MAX_KEYWORDS, Math.floor(MAX_SEARCHES / Math.max(1, languages.size))));
+  const keywords = persona.extracted_keywords.slice(0, keywordLimit);
   const pushedAfter = new Date(Date.now() - 180 * 86_400_000).toISOString().slice(0, 10);
   const filters = `is:public archived:false pushed:>${pushedAfter}`;
   const failures: Error[] = [];

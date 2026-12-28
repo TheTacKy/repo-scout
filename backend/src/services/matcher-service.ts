@@ -26,13 +26,12 @@ export async function runMatcher(profile: UserProfile, includeIssues = true) {
   console.log(`[MATCHER] repository_search total_time=${elapsed(started)}s returned=${repos.length}`);
 
   started = performance.now();
-  const [rankedResult, rankingResponse] = await rankRepos(repos, persona);
-  const rankedRepos = (rankedResult.length ? rankedResult : repos).slice(0, 50);
+  const rankedRepos = (await rankRepos(repos, persona)).slice(0, 50);
   console.log(`[MATCHER] repository_ranking total_time=${elapsed(started)}s returned=${rankedRepos.length}`);
 
   const issues = new Map<string, GitHubIssue[]>();
   if (includeIssues && rankedRepos.length) {
-    const results = await mapWithConcurrency(rankedRepos, 20, (repo) => fetchIssues(repo, persona.experience));
+    const results = await mapWithConcurrency(rankedRepos, 20, (repo) => fetchIssues(repo, persona.experience).catch(() => []));
     rankedRepos.forEach((repo, index) => issues.set(repo.full_name, results[index] ?? []));
   }
 
@@ -42,7 +41,6 @@ export async function runMatcher(profile: UserProfile, includeIssues = true) {
   console.log(`[MATCHER] complete total_time=${elapsed(totalStarted)}s`);
   return {
     recommendations,
-    gemini_response: rankingResponse,
     pagination: {
       current_page: 1,
       total_pages: Math.ceil(rankedRepos.length / 12),
