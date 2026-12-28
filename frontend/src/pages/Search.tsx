@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
+import type { ChangeEvent } from 'react'
+import type { UserProfile, Repository, IssueStates, MatchResponse, IssuesResponse } from '../types'
 import Cookies from 'js-cookie'
 import RepositoryList from '../components/RepositoryList'
 import Pagination from '../components/Pagination'
@@ -6,12 +8,14 @@ import LanguageAutocomplete from '../components/LanguageAutocomplete'
 
 const API = (import.meta.env.VITE_API_URL ?? (import.meta.env.PROD ? '' : 'http://localhost:8000')).replace(/\/$/, '')
 const SIZE = 12
-const defaults = { tech_stack: [], interests: '', skill_level: '', open_source_experience: '' }
+const defaults: UserProfile = { tech_stack: [], interests: '', skill_level: '', open_source_experience: '' }
 const examples = ['Accessible web apps', 'Tools for game developers', 'Python for climate science']
-function initialProfile() {
+function initialProfile(): UserProfile {
   try {
-    const saved = JSON.parse(Cookies.get('formData') || 'null')
-    if (saved && Array.isArray(saved.tech_stack) && saved.tech_stack.every(x => typeof x === 'string') && ['interests', 'skill_level', 'open_source_experience'].every(key => typeof saved[key] === 'string')) return saved
+    const saved: unknown = JSON.parse(Cookies.get('formData') || 'null')
+    if (saved && typeof saved === 'object' && 'tech_stack' in saved && Array.isArray(saved.tech_stack) && saved.tech_stack.every((x: unknown) => typeof x === 'string') && 'interests' in saved && typeof saved.interests === 'string' && 'skill_level' in saved && typeof saved.skill_level === 'string' && 'open_source_experience' in saved && typeof saved.open_source_experience === 'string') {
+      return { tech_stack: saved.tech_stack, interests: saved.interests, skill_level: saved.skill_level, open_source_experience: saved.open_source_experience }
+    }
   } catch { /* Ignore outdated saved preferences. */ }
   return defaults
 }
@@ -20,23 +24,24 @@ function scrollToResults() {
 }
 export default function Search() {
   const [formData, setFormData] = useState(initialProfile)
-  const [submitted, setSubmitted] = useState(null)
+  const [submitted, setSubmitted] = useState<UserProfile | null>(null)
 
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState(null)
-  const [repos, setRepos] = useState(null)
+  const [error, setError] = useState<string | null>(null)
+  const [repos, setRepos] = useState<Repository[] | null>(null)
   const [page, setPage] = useState(1)
-  const [issueStates, setIssueStates] = useState({})
+  const [issueStates, setIssueStates] = useState<IssueStates>({})
   const generation = useRef(0)
-  const controllers = useRef(new Set())
-  const pending = useRef(new Set())
-  const interestsRef = useRef(null)
+  const controllers = useRef(new Set<AbortController>())
+  const pending = useRef(new Set<string>())
+  const interestsRef = useRef<HTMLTextAreaElement>(null)
   useEffect(() => { Cookies.set('formData', JSON.stringify(formData), { expires: 7 }) }, [formData])
   useEffect(() => {
     const active = controllers.current
     return () => { generation.current += 1; active.forEach(controller => controller.abort()) }
   }, [])
-  const loadIssues = async (candidates, profile, id, retry = false) => {
+  const loadIssues = async (candidates: Repository[], profile: UserProfile | null, id: number, retry = false) => {
+    if (!profile) return
     const missing = candidates.filter(repo => !repo.issuesLoaded && !pending.current.has(repo.full_name) && (retry || !issueStates[repo.full_name]))
     if (!missing.length) return
     const names = new Set(missing.map(repo => repo.full_name))
@@ -48,9 +53,9 @@ export default function Search() {
     try {
       const response = await fetch(`${API}/issues/batch`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal, body: JSON.stringify({ repositories: [...names], experience: profile.open_source_experience }) })
       if (!response.ok) throw new Error('Issue request failed')
-      const data = await response.json()
+      const data: IssuesResponse = await response.json()
       if (id !== generation.current) return
-      setRepos(prev => prev?.map(repo => names.has(repo.full_name) && Array.isArray(data.issues?.[repo.full_name]) ? { ...repo, issues: data.issues[repo.full_name], issuesLoaded: true } : repo))
+      setRepos(prev => prev?.map(repo => names.has(repo.full_name) && Array.isArray(data.issues?.[repo.full_name]) ? { ...repo, issues: data.issues[repo.full_name], issuesLoaded: true } : repo) ?? null)
       setIssueStates(prev => ({ ...prev, ...Object.fromEntries([...names].map(name => [name, Array.isArray(data.issues?.[name]) ? 'done' : 'error'])) }))
     } catch {
       if (id === generation.current) setIssueStates(prev => ({ ...prev, ...Object.fromEntries([...names].map(name => [name, 'error'])) }))
@@ -60,7 +65,7 @@ export default function Search() {
       if (id === generation.current) names.forEach(name => pending.current.delete(name))
     }
   }
-  const search = async profile => {
+  const search = async (profile: UserProfile) => {
     if (!profile.interests.trim()) { setError('Tell us what you would like to work on.'); return }
     controllers.current.forEach(controller => controller.abort())
     pending.current.clear()
@@ -78,7 +83,7 @@ export default function Search() {
         const failure = await response.json().catch(() => null)
         throw new Error(failure?.detail || 'We couldn’t complete your search. Please try again.')
       }
-      const data = await response.json()
+      const data: MatchResponse = await response.json()
       if (!Array.isArray(data.recommendations)) throw new Error('We received an unexpected response. Please try again.')
       if (id !== generation.current) return
       const next = data.recommendations.map(repo => ({ ...repo, issues: [], issuesLoaded: false }))
@@ -86,15 +91,15 @@ export default function Search() {
       console.log(`[FRONTEND] repositories_received total_time=${((performance.now() - started) / 1000).toFixed(4)}s`)
       void loadIssues(next.slice(0, SIZE), snapshot, id, true)
     } catch (err) {
-      if (id === generation.current) setError(err.name === 'AbortError' ? 'This search took too long. Try again or use a more specific interest.' : err.message)
+      if (id === generation.current) setError(err instanceof Error && err.name === 'AbortError' ? 'This search took too long. Try again or use a more specific interest.' : err instanceof Error ? err.message : 'We couldn’t complete your search. Please try again.')
     } finally {
       clearTimeout(timer); controllers.current.delete(controller)
       if (id === generation.current) setLoading(false)
     }
   }
   const editSearch = () => { requestAnimationFrame(() => interestsRef.current?.focus()) }
-  const changePage = next => { setPage(next); void loadIssues(repos.slice((next - 1) * SIZE, next * SIZE), submitted, generation.current); scrollToResults() }
-  const change = e => setFormData(prev => ({ ...prev, [e.target.name]: e.target.value }))
+  const changePage = (next: number) => { if (!repos || !submitted) return; setPage(next); void loadIssues(repos.slice((next - 1) * SIZE, next * SIZE), submitted, generation.current); scrollToResults() }
+  const change = (e: ChangeEvent<HTMLTextAreaElement | HTMLSelectElement>) => setFormData(prev => ({ ...prev, [e.target.name]: e.target.value }))
   const pagination = repos ? { total_pages: Math.ceil(repos.length / SIZE), total_repos: repos.length, current_page: page } : null
   return (
     <div className="site-shell">

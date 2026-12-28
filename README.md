@@ -6,13 +6,23 @@ Repo Scout helps developers find open-source GitHub repositories that match thei
 
 ## How to Run
 
-Install and start the frontend:
+The frontend uses React and strict TypeScript. Install and start it:
 
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
+
+Check frontend types, lint, and build the production bundle:
+
+```bash
+npm --prefix frontend run typecheck
+npm --prefix frontend run lint
+npm --prefix frontend run build
+```
+
+The build includes type checking. Vite serves `.tsx` files during development.
 
 Use Node.js 24. In another terminal, install and start the TypeScript backend:
 
