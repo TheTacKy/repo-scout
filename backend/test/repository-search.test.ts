@@ -27,21 +27,17 @@ describe('repository discovery', () => {
     search.mockResolvedValue([{ ...repo, language: 'JavaScript' }]);
     await expect(findRepos({ ...persona, stack: ['Java'] })).resolves.toEqual([]);
   });
-  it('searches each distinct selected language and merges without duplicates', async () => {
+  it('covers every distinct language in one query and merges without duplicates', async () => {
     const javascriptRepo = { ...repo, id: 2, language: 'JavaScript' };
-    search.mockResolvedValueOnce([repo]).mockResolvedValueOnce([javascriptRepo, repo]);
+    search.mockResolvedValueOnce([repo]).mockResolvedValue([javascriptRepo, repo]);
     const result = await findRepos({ ...persona, stack: ['Python', 'JavaScript', ' python '] });
-    expect(search).toHaveBeenCalledTimes(2);
-    expect(search.mock.calls.map(call => call[0])).toEqual([
-      expect.stringContaining('language:"python"'),
-      expect.stringContaining('language:"javascript"'),
-    ]);
+    for (const [query] of search.mock.calls) expect(query).toMatch(/ language:"python" language:"javascript"$/);
     expect(result.map(item => item.id).sort()).toEqual([1, 2]);
   });
-  it.each([[1, 3], [2, 6], [3, 6], [4, 4], [5, 5]])('with %i languages makes %i GitHub searches', async (languages, searches) => {
+  it.each([1, 3, 5])('with %i languages stays within 6 GitHub searches', async (languages) => {
     search.mockResolvedValue([]);
-    await findRepos({ ...persona, stack: ['a', 'b', 'c', 'd', 'e'].slice(0, languages), extracted_keywords: ['x', 'y', 'z'] });
-    expect(search).toHaveBeenCalledTimes(searches);
+    await findRepos({ ...persona, stack: ['a', 'b', 'c', 'd', 'e'].slice(0, languages), extracted_keywords: ['w x', 'y x', 'z x', 'v x'] });
+    expect(search).toHaveBeenCalledTimes(6);
   });
   it('supports searches without a language selection', async () => {
     search.mockResolvedValue([repo]);
@@ -51,9 +47,55 @@ describe('repository discovery', () => {
   it('preserves punctuation in language qualifiers', async () => {
     search.mockResolvedValue([]);
     await findRepos({ ...persona, stack: ['C++', 'C#'] });
-    expect(search.mock.calls.map(call => call[0])).toEqual([
-      expect.stringContaining('language:"c++"'),
-      expect.stringContaining('language:"c#"'),
-    ]);
+    expect(search.mock.calls[0]![0]).toContain('language:"c++" language:"c#"');
+  });
+
+  const queries = () => search.mock.calls.map(([query]) => query.replace(/ is:public.*?pushed:>\S+/, ''));
+  const projects = (count: number, stars: number, from = 1) => Array.from({ length: count }, (_, i) => ({ ...repo, id: from + i, name: `p${from + i}`, stargazers_count: stars }));
+
+  it('also looks for projects with good first issues, without words that only say "software"', async () => {
+    search.mockResolvedValue(projects(12, 50));
+    await findRepos({ stack: [], interests: '', extracted_keywords: ['accessible web apps'] });
+    expect(queries()).toEqual(['"accessible web apps"', 'accessible web good-first-issues:>0']);
+  });
+  it('widens the search when few established projects are found', async () => {
+    search.mockResolvedValueOnce(projects(11, 0)).mockResolvedValueOnce([]).mockResolvedValueOnce(projects(12, 500, 100));
+    const result = await findRepos({ stack: [], interests: '', extracted_keywords: ['accessible web apps'] });
+    expect(queries()[2]).toBe('accessible web');
+    expect(result).toHaveLength(12);
+    expect(result.every(item => item.stargazers_count === 500)).toBe(true);
+  });
+  it('keeps small projects, after established ones, when there is little else', async () => {
+    search.mockResolvedValueOnce([...projects(2, 1), ...projects(1, 90, 50)]).mockResolvedValue([]);
+    expect((await findRepos({ stack: [], interests: '', extracted_keywords: ['niche topic'] })).map(item => item.id)).toEqual([50, 1, 2]);
+  });
+  it('does not search for a word that only says "software" next to a real topic', async () => {
+    search.mockResolvedValue(projects(12, 50));
+    await findRepos({ stack: [], interests: '', extracted_keywords: ['game developers', 'tools'] });
+    expect(queries()).toEqual(['"game developers"', 'game good-first-issues:>0']);
+  });
+  it('uses a language named in the topic as a filter', async () => {
+    search.mockResolvedValue(projects(12, 50));
+    await findRepos({ stack: [], interests: '', extracted_keywords: ['climate science', 'python'] });
+    expect(queries()).toEqual(['"climate science" language:"python"', 'climate science good-first-issues:>0 language:"python"']);
+    search.mockClear();
+    await findRepos({ stack: [], interests: '', extracted_keywords: ['python'] });
+    expect(queries()[0]).toBe('python');
+  });
+  it('never lets a language named in the topic override the chosen ones', async () => {
+    search.mockResolvedValue([...projects(12, 50).map(item => ({ ...item, language: 'Rust' })), { ...repo, id: 99, language: 'Python' }]);
+    const result = await findRepos({ stack: ['Rust'], interests: '', extracted_keywords: ['linters', 'python'] });
+    expect(queries()).toEqual(['linters language:"rust"', 'linters good-first-issues:>0 language:"rust"']);
+    expect(result.map(item => item.id)).not.toContain(99);
+  });
+  it('searches for the language when the topic says nothing else', async () => {
+    search.mockResolvedValue(projects(12, 50));
+    await findRepos({ stack: [], interests: '', extracted_keywords: ['tools', 'java'] });
+    expect(queries()).toEqual(['java', 'java good-first-issues:>0']);
+  });
+  it('does not widen the search when GitHub is failing', async () => {
+    search.mockRejectedValue(new Error('unavailable'));
+    await expect(findRepos({ stack: [], interests: '', extracted_keywords: ['climate science', 'ocean currents'] })).rejects.toThrow('unavailable');
+    expect(search).toHaveBeenCalledTimes(4);
   });
 });

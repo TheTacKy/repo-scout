@@ -2,15 +2,16 @@ import { extractKeywords } from "./keyword-service.js";
 import { fetchIssues, mapWithConcurrency } from "./issue-service.js";
 import { rankRepos } from "./ranking-service.js";
 import { generateRecommendations } from "./recommendation-service.js";
-import { findRepos } from "./repository-service.js";
+import { findRepos, isEstablished } from "./repository-service.js";
 import type { GitHubIssue, GitHubRepo, Persona, UserProfile } from "../types/index.js";
 
 const elapsed = (started: number) => ((performance.now() - started) / 1_000).toFixed(4);
 
-// Visitors come to find something to work on. The sort is stable, so each group keeps its ranked order.
+// Visitors come to find something to work on, in a project other people use. The sort is stable, so each group keeps its ranked order.
 function openIssuesFirst(repos: GitHubRepo[]): GitHubRepo[] {
   const hasIssues = (repo: GitHubRepo) => repo.has_issues !== false && (repo.open_issues_count ?? 0) > 0;
-  return [...repos].sort((a, b) => Number(hasIssues(b)) - Number(hasIssues(a)));
+  const tier = (repo: GitHubRepo) => 2 * Number(hasIssues(repo)) + Number(isEstablished(repo));
+  return [...repos].sort((a, b) => tier(b) - tier(a));
 }
 
 export async function runMatcher(profile: UserProfile, includeIssues = true) {

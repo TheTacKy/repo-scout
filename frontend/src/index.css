@@ -16,6 +16,7 @@
   accent-color: var(--ink);
 }
 ::selection { background: var(--ink); color: var(--sign); }
+html { overflow-y: scroll; } /* The page keeps its width when results make it taller. */
 body { min-width: 20rem; }
 h1, h2, h3 { text-wrap: balance; }
 p { text-wrap: pretty; }
@@ -30,14 +31,12 @@ main > *, .search form { max-width: 76rem; }
 
 /* Search */
 .search { background: var(--sign); padding: 1.375rem var(--gutter) 2.25rem; }
-.has-results .search { padding-bottom: 1.5rem; }
 .masthead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem 1rem; max-width: 76rem; }
 .masthead a + a { font-weight: 600; }
 .masthead a + a, footer a { text-decoration: underline; text-underline-offset: .2em; }
 .masthead a + a:hover, footer a:hover { text-decoration-thickness: 2px; }
 .wordmark { font-size: 1.3125rem; font-weight: 800; letter-spacing: -.02em; }
 .search h1 { font-size: clamp(2.25rem, 6vw, 4rem); line-height: 1.02; font-weight: 800; letter-spacing: -.035em; margin: 1.25rem 0 1.125rem; }
-.has-results .search h1 { font-size: 1.75rem; letter-spacing: -.025em; margin: .75rem 0 .75rem; }
 .search-bar { display: flex; align-items: flex-end; gap: .75rem; padding: .375rem; background: var(--paper); border: 2px solid var(--ink); border-radius: .375rem; }
 .search-bar:focus-within { outline: 3px solid var(--ink); outline-offset: 2px; }
 .search-bar textarea { flex: 1; min-width: 0; max-height: 9rem; padding: .75rem .75rem .625rem; font-size: 1.125rem; line-height: 1.5; background: none; resize: none; outline: none; field-sizing: content; }
@@ -78,13 +77,14 @@ main > *, .search form { max-width: 76rem; }
 .sun { position: absolute; left: 75.6%; top: 24.7%; width: 11.5rem; aspect-ratio: 1; border-radius: 50%; background: #ffe08a; transform: translate(-50%, -50%); }
 .scene { position: absolute; inset: 0; width: 100%; height: 100%; }
 .scene-tall { display: none; }
+.snow { fill: #fff1dc; }
 .trail { fill: none; stroke: #ffe9c2; stroke-width: 4; stroke-linecap: round; stroke-dasharray: 1 13; vector-effect: non-scaling-stroke; opacity: .6; }
 .summits:has(li:nth-child(1) button:is(:hover, :focus-visible)) .trail-1,
 .summits:has(li:nth-child(2) button:is(:hover, :focus-visible)) .trail-2,
 .summits:has(li:nth-child(3) button:is(:hover, :focus-visible)) .trail-3 { stroke: var(--sign); stroke-width: 7; opacity: 1; animation: climb .7s linear infinite; }
 @keyframes climb { to { stroke-dashoffset: -14; } }
 
-.summits li { position: absolute; z-index: 1; display: flex; flex-direction: column; align-items: center; transform: translate(-50%, -100%); }
+.summits li { position: absolute; z-index: 1; display: flex; flex-direction: column; align-items: center; transform: translate(-50%, calc(-100% + .5rem)); }
 .summits li::after { content: ''; width: .6875rem; height: clamp(1.75rem, 7vh, 4rem); background: var(--ink); }
 .summits li:nth-child(1) { left: 20.47%; top: 38.4%; }
 .summits li:nth-child(2) { left: 49.38%; top: 52.6%; }
