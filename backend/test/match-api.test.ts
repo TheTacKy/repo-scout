@@ -8,7 +8,7 @@ describe('match API failure responses', () => {
     vi.mocked(runMatcher).mockRejectedValue(new GitHubSearchError('GitHub search is rate-limited.', 'GITHUB_SEARCH_UNAVAILABLE', 503));
     const app = buildApp();
     try {
-      const response = await app.inject({ method: 'POST', url: '/match?include_issues=false', payload: { tech_stack: ['Python'], interests: 'games', skill_level: 'beginner', open_source_experience: 'none' } });
+      const response = await app.inject({ method: 'POST', url: '/match?include_issues=false', payload: { tech_stack: ['Python'], interests: 'games' } });
       expect(response.statusCode).toBe(503);
       expect(response.json()).toEqual({ code: 'GITHUB_SEARCH_UNAVAILABLE', detail: 'GitHub search is rate-limited.' });
     } finally { await app.close(); }

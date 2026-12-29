@@ -1,9 +1,0 @@
-﻿import PropTypes from 'prop-types'
-import RepositoryCard from './RepositoryCard'
-export default function RepositoryList({ repositories, pagination, loading = false, issueStates = {}, languages = [], onEdit, onRetryIssues }) {
-  return <section id="recommended-repositories" className="results-section" aria-busy={loading}>
-    <div className="results-heading"><div><p className="eyebrow">ROOM TO MAKE A DIFFERENCE</p><h2>{loading ? 'Finding your next project' : 'Your next contribution awaits'}</h2></div><span className="result-count" role="status">{loading ? <><span className="status-dot loading-pulse" /> Searching GitHub…</> : `${pagination?.total_repos || 0} repositories`}</span></div>
-    {loading ? <><p className="results-caption" role="status">Looking for projects that fit your interests and experience.</p><div className="repo-grid">{Array.from({ length: 6 }, (_, i) => <RepositoryCard key={i} repo={{}} isSkeleton />)}</div></> : !repositories?.length ? <div className="empty-state"><span className="empty-symbol" aria-hidden="true">⌕</span><h3>A different direction might help.</h3><p>Try a broader interest or another language.<br />Your next project is still out there.</p><button onClick={onEdit} className="secondary-button">Adjust your search <span aria-hidden="true">→</span></button></div> : <><p className="results-caption">Selected for your interests. Explore a project, then find a place to start.</p><div className="repo-grid">{repositories.map(repo => <RepositoryCard key={repo.full_name || repo.url} repo={repo} issueState={issueStates[repo.full_name]} languages={languages} onRetry={() => onRetryIssues(repo)} />)}</div></>}
-  </section>
-}
-RepositoryList.propTypes = { repositories: PropTypes.arrayOf(PropTypes.object), pagination: PropTypes.object, loading: PropTypes.bool, issueStates: PropTypes.object, languages: PropTypes.arrayOf(PropTypes.string), onEdit: PropTypes.func, onRetryIssues: PropTypes.func }

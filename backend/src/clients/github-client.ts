@@ -62,16 +62,16 @@ export async function getOpenIssues(owner: string, repo: string): Promise<GitHub
   const cacheKey = `v1:issues:${owner.toLowerCase()}/${repo.toLowerCase()}`;
   const cached = await getJson<GitHubIssue[]>(cacheKey);
   if (cached) return cached;
-  try {
-    const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues?state=open&per_page=20&sort=updated&direction=desc`;
-    const response = await githubGet<GitHubIssue[]>(url, 5_000);
-    if (response.status !== 200 || !Array.isArray(response.data)) return [];
-    const issues = response.data.filter((issue) => !("pull_request" in issue));
-    await setJson(cacheKey, issues, 600);
-    return issues;
-  } catch {
-    return [];
+  const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues?state=open&per_page=20&sort=updated&direction=desc`;
+  const response = await githubGet<GitHubIssue[]>(url, 5_000);
+  // Moved, missing, disabled or blocked: trying again would not help, so there is nothing to show.
+  if ([301, 404, 410, 451].includes(response.status)) return [];
+  if (response.status !== 200 || !Array.isArray(response.data)) {
+    throw new Error(`GitHub issue request failed (HTTP ${response.status})`);
   }
+  const issues = response.data.filter((issue) => !("pull_request" in issue));
+  await setJson(cacheKey, issues, 600);
+  return issues;
 }
 
 function secondsSince(started: number): string {

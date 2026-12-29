@@ -3,60 +3,82 @@ import type { GitHubRepo, Persona } from "../types/index.js";
 import { mapWithConcurrency } from "./issue-service.js";
 
 const MAX_KEYWORDS = 3;
-const MAX_REPOS_PER_KEYWORD = 30;
+const MAX_REPOS_PER_SEARCH = 30;
+// GitHub allows 30 searches a minute for the whole app, so one visitor's search may use only a few.
+const MAX_SEARCHES = 6;
+/** One page of results. With this many established projects, unknown ones are left out. */
+const ENOUGH = 12;
+const ESTABLISHED_STARS = 10;
+
+// These say "some software" rather than what it is about, so projects on the topic often leave them out.
+const GENERIC_WORDS = new Set(["app", "apps", "application", "applications", "developer", "developers", "development", "library", "libraries", "platform", "platforms", "program", "programs", "software", "tool", "tools", "website", "websites"]);
+// Only names that are not also everyday words, such as Go.
+const LANGUAGE_NAMES = new Set(["c#", "c++", "dart", "elixir", "haskell", "java", "javascript", "kotlin", "lua", "php", "python", "ruby", "rust", "typescript"]);
+
+export const isEstablished = (repo: GitHubRepo) => (repo.stargazers_count ?? 0) >= ESTABLISHED_STARS;
 
 export async function findRepos(persona: Persona): Promise<GitHubRepo[]> {
-  const keywords = persona.extracted_keywords.slice(0, MAX_KEYWORDS);
   const languages = new Set(persona.stack.map((language) => language.trim().toLowerCase()).filter(Boolean));
-  const pushedAfter = new Date(Date.now() - 180 * 86_400_000).toISOString().slice(0, 10);
-  const filters = `is:public archived:false pushed:>${pushedAfter}`;
-  const failures: Error[] = [];
-
-  // Search each selected language before GitHub applies its result limit.
-  // Separate queries give languages OR semantics without multiplying concurrency.
-  const searches = keywords.flatMap(keyword =>
-    (languages.size ? [...languages] : [""]).map(language => ({ keyword, language })));
-  const resultPairs = await mapWithConcurrency(searches, 3, async ({ keyword, language }) => {
-    const quoted = keyword.includes(" ") ? `"${keyword}"` : keyword;
-    const languageFilter = language ? ` language:${JSON.stringify(language)}` : "";
-    try {
-      return [keyword, await searchRepositories(`${quoted} ${filters}${languageFilter}`, 50)] as const;
-    } catch (error) {
-      console.log(`[GITHUB_API] search failed keyword=${JSON.stringify(keyword)}: ${error instanceof Error ? error.message : String(error)}`);
-      failures.push(error instanceof Error ? error : new Error(String(error)));
-      return [keyword, [] as GitHubRepo[]] as const;
-    }
-  });
-  const results = new Map<string, Map<number, GitHubRepo>>();
-  for (const [keyword, candidates] of resultPairs) {
-    const combined = results.get(keyword) ?? new Map<number, GitHubRepo>();
-    for (const repo of candidates) combined.set(repo.id, repo);
-    results.set(keyword, combined);
+  const topics = persona.extracted_keywords.filter((keyword) => !LANGUAGE_NAMES.has(keyword) && !GENERIC_WORDS.has(keyword));
+  if (topics.length && !languages.size) {
+    // "Python for climate science" asks for a language as well as a topic. Languages chosen in the form come first;
+    // the ranking still sees the full text.
+    for (const keyword of persona.extracted_keywords) if (LANGUAGE_NAMES.has(keyword)) languages.add(keyword);
   }
+  const specific = persona.extracted_keywords.filter((keyword) => !GENERIC_WORDS.has(keyword));
+  const keywords = [topics, specific, persona.extracted_keywords].find((list) => list.length)?.slice(0, MAX_KEYWORDS) ?? [];
+
+  const pushedAfter = new Date(Date.now() - 180 * 86_400_000).toISOString().slice(0, 10);
+  // GitHub combines several language qualifiers as "any of these".
+  const filters = [`is:public archived:false pushed:>${pushedAfter}`, ...[...languages].map((language) => `language:${JSON.stringify(language)}`)].join(" ");
+  const failures: Error[] = [];
   const repos = new Map<number, GitHubRepo>();
   const scores = new Map<number, number>();
 
-  for (const keyword of keywords) {
-    let accepted = 0;
-    const candidates = [...(results.get(keyword)?.values() ?? [])]
-      .sort((a, b) => b.stargazers_count - a.stargazers_count);
-    for (const repo of candidates) {
-      if (!eligible(repo, languages)) continue;
-      repos.set(repo.id, repo);
-      let score = (scores.get(repo.id) ?? 0) + MAX_REPOS_PER_KEYWORD - accepted;
-      if (`${repo.name} ${repo.description ?? ""}`.toLowerCase().includes(keyword.toLowerCase())) score += 5;
-      if (languages.has((repo.language ?? "").toLowerCase())) score += 3;
-      scores.set(repo.id, score);
-      accepted += 1;
-      if (accepted === MAX_REPOS_PER_KEYWORD) break;
-    }
+  const search = async (requests: { keyword: string; query: string; bonus: number }[]) => {
+    const results = await mapWithConcurrency(requests, 3, async ({ query }) => {
+      try {
+        return await searchRepositories(`${query} ${filters}`, 50);
+      } catch (error) {
+        console.log(`[GITHUB_API] search failed query=${JSON.stringify(query)}: ${error instanceof Error ? error.message : String(error)}`);
+        failures.push(error instanceof Error ? error : new Error(String(error)));
+        return [];
+      }
+    });
+    requests.forEach(({ keyword, bonus }, index) => {
+      const accepted = (results[index] ?? []).filter((repo) => eligible(repo, languages))
+        .sort((a, b) => b.stargazers_count - a.stargazers_count).slice(0, MAX_REPOS_PER_SEARCH);
+      accepted.forEach((repo, position) => {
+        repos.set(repo.id, repo);
+        let score = (scores.get(repo.id) ?? 0) + MAX_REPOS_PER_SEARCH - position + bonus;
+        if (`${repo.name} ${repo.description ?? ""}`.toLowerCase().includes(keyword.toLowerCase())) score += 5;
+        scores.set(repo.id, score);
+      });
+    });
+  };
+  const established = () => [...repos.values()].filter(isEstablished).length;
+
+  // The exact phrase finds close matches. Looser words with good first issues find projects that welcome newcomers.
+  await search([
+    ...keywords.map((keyword) => ({ keyword, query: keyword.includes(" ") ? `"${keyword}"` : keyword, bonus: 0 })),
+    ...keywords.map((keyword) => ({ keyword, query: `${withoutGenericWords(keyword)} good-first-issues:>0`, bonus: 5 })),
+  ]);
+  const widened = keywords.filter((keyword) => keyword.includes(" ")).slice(0, MAX_SEARCHES - 2 * keywords.length);
+  if (established() < ENOUGH && widened.length && !failures.length) {
+    await search(widened.map((keyword) => ({ keyword, query: withoutGenericWords(keyword), bonus: 0 })));
   }
 
   // A failed upstream search must not masquerade as a successful empty search.
   if (!repos.size && failures.length) throw failures[0];
+  const enough = established() >= ENOUGH;
   return [...repos.values()]
-    .sort((a, b) => (scores.get(b.id) ?? 0) - (scores.get(a.id) ?? 0) || b.stargazers_count - a.stargazers_count)
+    .filter((repo) => !enough || isEstablished(repo))
+    .sort((a, b) => Number(isEstablished(b)) - Number(isEstablished(a)) || (scores.get(b.id) ?? 0) - (scores.get(a.id) ?? 0) || b.stargazers_count - a.stargazers_count)
     .slice(0, 50);
+}
+
+function withoutGenericWords(keyword: string): string {
+  return keyword.split(" ").filter((word) => !GENERIC_WORDS.has(word)).join(" ") || keyword;
 }
 
 function eligible(repo: GitHubRepo, languages: Set<string>): boolean {

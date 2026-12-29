@@ -13,12 +13,13 @@
   "dependencies": {
     "@ade_oshineye/yaket": "^0.5.3",
     "@fastify/cors": "^11.1.0",
+    "@fastify/rate-limit": "^11.3.1",
     "@fastify/static": "^10.1.6",
     "dotenv": "^17.2.3",
     "fastify": "^5.6.2",
     "openai": "^6.9.1",
     "redis": "^5.9.0",
-    "undici": "^7.16.0"
+    "undici": "^7.30.5"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",

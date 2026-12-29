@@ -2,17 +2,27 @@
 
 ## Project Description
 
-Repo Scout helps developers find open-source GitHub repositories that match their interests, preferred programming languages, and experience level. It searches GitHub for active repositories, ranks the results, and displays relevant open issues.
+Repo Scout helps developers find open-source GitHub repositories that match their interests and preferred programming languages. It searches GitHub for active repositories, ranks the results, and displays relevant open issues.
 
 ## How to Run
 
-Install and start the frontend:
+The frontend uses React and strict TypeScript. Install and start it:
 
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
+
+Check frontend types, lint, and build the production bundle:
+
+```bash
+npm --prefix frontend run typecheck
+npm --prefix frontend run lint
+npm --prefix frontend run build
+```
+
+The build includes type checking. Vite serves `.tsx` files during development.
 
 Use Node.js 24. In another terminal, install and start the TypeScript backend:
 
@@ -33,6 +43,19 @@ GITHUB_TOKEN=your_github_token
 OPENAI_API_KEY=your_openai_api_key
 REDIS_URL=redis://localhost:6379/0
 ```
+
+Use a GitHub token with read-only access to public repositories: anyone who can
+reach the app can request issues through it. `OPENAI_MODEL` is optional and
+defaults to `gpt-6-luna`.
+
+## Limits and errors
+
+Each visitor can make 10 searches and 30 issue requests per minute. A search
+accepts up to 5 languages and 2,000 characters of interests. Errors are returned as
+`{ "code": "...", "detail": "..." }`; a 429 also sets `Retry-After`.
+
+Limits are counted in memory, separately on each running instance. On AWS, also set
+Lambda reserved concurrency and a spending limit in OpenAI.
 
 To run the entire backend test suite:
 

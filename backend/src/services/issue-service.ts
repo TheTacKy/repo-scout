@@ -5,16 +5,14 @@ function hasLabel(issue: GitHubIssue, target: string): boolean {
   return (issue.labels ?? []).some((label) => (label.name ?? "").toLowerCase() === target.toLowerCase());
 }
 
-export async function fetchIssues(repo: Pick<GitHubRepo, "owner" | "name">, experience: string): Promise<GitHubIssue[]> {
-  const preferred = ["none", "none - first time contributor"].includes(experience?.toLowerCase())
-    ? "good first issue"
-    : "help wanted";
-  const fallback = preferred === "good first issue" ? "help wanted" : "good first issue";
+const isGoodFirstIssue = (issue: GitHubIssue) => hasLabel(issue, "good first issue");
+
+export async function fetchIssues(repo: Pick<GitHubRepo, "owner" | "name">): Promise<GitHubIssue[]> {
   const issues = await getOpenIssues(repo.owner.login, repo.name);
   return [
-    ...issues.filter((issue) => hasLabel(issue, preferred)),
-    ...issues.filter((issue) => hasLabel(issue, fallback)),
-    ...issues.filter((issue) => !hasLabel(issue, preferred) && !hasLabel(issue, fallback)),
+    ...issues.filter(isGoodFirstIssue),
+    ...issues.filter((issue) => !isGoodFirstIssue(issue) && hasLabel(issue, "help wanted")),
+    ...issues.filter((issue) => !isGoodFirstIssue(issue) && !hasLabel(issue, "help wanted")),
   ].slice(0, 5);
 }
 
@@ -24,6 +22,7 @@ export function serializeIssues(issues: GitHubIssue[]) {
     url: issue.html_url ?? "",
     number: issue.number ?? 0,
     state: issue.state ?? "open",
+    good_first_issue: isGoodFirstIssue(issue),
   }));
 }
 
