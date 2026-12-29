@@ -6,7 +6,7 @@ import RepositoryList from '../components/RepositoryList'
 import Pagination from '../components/Pagination'
 import LanguageAutocomplete, { MAX_LANGUAGES } from '../components/LanguageAutocomplete'
 
-const API = (import.meta.env.VITE_API_URL ?? (import.meta.env.PROD ? '' : 'http://localhost:8000')).replace(/\/$/, '')
+const API = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
 const SIZE = 12
 const defaults: UserProfile = { tech_stack: [], interests: '', skill_level: '', open_source_experience: '' }
 const examples = ['Accessible web apps', 'Tools for game developers', 'Python for climate science']
