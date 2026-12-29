@@ -5,7 +5,7 @@ vi.mock('../src/config/environment.js', () => ({ config: mocks.config }));
 import { rankRepos } from '../src/services/ranking-service.js';
 import type { GitHubRepo, Persona } from '../src/types/index.js';
 
-const persona: Persona = { stack: ['Python'], level: 'beginner', interests: 'games', experience: 'none', extracted_keywords: ['games'] };
+const persona: Persona = { stack: ['Python'], interests: 'games', extracted_keywords: ['games'] };
 const repos = ['a', 'b', 'c'].map((name, id): GitHubRepo => ({ id, name, full_name: `o/${name}`, html_url: '', stargazers_count: 1, owner: { login: 'o' } }));
 beforeEach(() => { vi.resetAllMocks(); mocks.config.openAiApiKey = 'test-key'; });
 

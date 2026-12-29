@@ -1,15 +1,11 @@
 export interface UserProfile {
   tech_stack: string[];
   interests: string;
-  skill_level: string;
-  open_source_experience: string;
 }
 
 export interface Persona {
   stack: string[];
-  level: string;
   interests: string;
-  experience: string;
   extracted_keywords: string[];
 }
 
@@ -36,5 +32,8 @@ export interface GitHubRepo {
   archived?: boolean;
   private?: boolean;
   updated_at?: string;
+  has_issues?: boolean;
+  /** Includes open pull requests. */
+  open_issues_count?: number;
   owner: { login: string };
 }

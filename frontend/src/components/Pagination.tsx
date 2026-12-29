@@ -1,8 +1,14 @@
-﻿import type { PaginationData } from '../types'
+interface Props { page: number; pages: number; onChange: (page: number) => void }
 
-interface Props { pagination: PaginationData | null; currentPage: number; onPageChange: (page: number) => void; loading: boolean }
-
-export default function Pagination({ pagination, currentPage, onPageChange, loading }: Props) {
-  if (!pagination || pagination.total_pages <= 1) return null
-  return <nav className="pagination" aria-label="Repository pages"><button disabled={currentPage === 1 || loading} onClick={() => onPageChange(currentPage - 1)}>← Previous</button><div className="page-numbers">{Array.from({ length: pagination.total_pages }, (_, i) => i + 1).map(page => <button key={page} aria-label={`Page ${page}`} aria-current={page === currentPage ? 'page' : undefined} disabled={loading} onClick={() => onPageChange(page)}>{page}</button>)}</div><span className="mobile-page">{currentPage} / {pagination.total_pages}</span><button disabled={currentPage === pagination.total_pages || loading} onClick={() => onPageChange(currentPage + 1)}>Next →</button></nav>
+export default function Pagination({ page, pages, onChange }: Props) {
+  if (pages <= 1) return null
+  return (
+    <nav className="pagination" aria-label="Result pages">
+      <button disabled={page === 1} onClick={() => onChange(page - 1)}>Previous</button>
+      <div className="page-numbers">
+        {Array.from({ length: pages }, (_, i) => i + 1).map(number => <button key={number} aria-label={`Page ${number}`} aria-current={number === page ? 'page' : undefined} onClick={() => onChange(number)}>{number}</button>)}
+      </div>
+      <button disabled={page === pages} onClick={() => onChange(page + 1)}>Next</button>
+    </nav>
+  )
 }

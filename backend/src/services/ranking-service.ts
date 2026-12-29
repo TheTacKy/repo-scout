@@ -11,13 +11,13 @@ export function parseRanking(text: string, repoCount: number): number[] {
 export async function rankRepos(repos: GitHubRepo[], persona: Persona): Promise<GitHubRepo[]> {
   if (!repos.length || !config.openAiApiKey) return repos;
 
-  const profile = `Tech: ${persona.stack.join(", ")} | Level: ${persona.level || "N/A"} | Interests: ${persona.interests || "Not specified"} | Experience: ${persona.experience || "N/A"}`;
+  const profile = `Tech: ${persona.stack.join(", ")} | Interests: ${persona.interests || "Not specified"}`;
   const repoLines = repos.map((repo, index) => {
     const description = (repo.description ?? "No description").slice(0, 200);
     const topics = repo.topics?.slice(0, 5).join(", ") || "None";
     return `${index}. ${repo.name ?? "Unknown"} | ${repo.language ?? "Unknown"} | ${repo.stargazers_count ?? 0} stars | ${description} | ${topics}`;
   });
-  const prompt = `Rank these GitHub repositories for this contributor.\n\nProfile: ${profile}\n\nRepositories:\n${repoLines.join("\n")}\n\nPrioritize interest match, then tech stack match, then skill fit.\nReturn every index exactly once as comma-separated numbers, best first. No other text.`;
+  const prompt = `Rank these GitHub repositories for this contributor.\n\nProfile: ${profile}\n\nRepositories:\n${repoLines.join("\n")}\n\nPrioritize interest match, then tech stack match.\nReturn every index exactly once as comma-separated numbers, best first. No other text.`;
   // Ranking is optional: on any failure, answer quickly with the search order instead of waiting.
   const client = new OpenAI({ apiKey: config.openAiApiKey, maxRetries: 0 });
   const started = performance.now();

@@ -6,7 +6,7 @@ import { buildApp } from '../src/api/app.js';
 import { getOpenIssues } from '../src/clients/github-client.js';
 import { runMatcher } from '../src/services/matcher-service.js';
 
-const profile = { tech_stack: ['Python'], interests: 'games', skill_level: 'beginner', open_source_experience: 'none' };
+const profile = { tech_stack: ['Python'], interests: 'games' };
 let app: FastifyInstance;
 beforeEach(() => {
   vi.resetAllMocks();
@@ -17,7 +17,7 @@ beforeEach(() => {
 });
 afterEach(async () => { vi.unstubAllEnvs(); await app.close(); });
 const match = (payload: object, options: object = {}) => app.inject({ method: 'POST', url: '/match', payload, ...options });
-const issues = (repositories: string[]) => app.inject({ method: 'POST', url: '/issues/batch', payload: { repositories, experience: 'none' } });
+const issues = (repositories: string[]) => app.inject({ method: 'POST', url: '/issues/batch', payload: { repositories } });
 
 describe('repository names', () => {
   it.each(['../..', 'owner/..', 'owner/.', '../repo', 'owner', 'owner/', '/repo', 'a/b/c', 'owner/re%2fpo', 'owner/repo?x=1', 'owner/repo#x', 'owner/repo\n'])('rejects %j without calling GitHub', async (name) => {

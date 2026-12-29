@@ -2,7 +2,7 @@
 
 ## Project Description
 
-Repo Scout helps developers find open-source GitHub repositories that match their interests, preferred programming languages, and experience level. It searches GitHub for active repositories, ranks the results, and displays relevant open issues.
+Repo Scout helps developers find open-source GitHub repositories that match their interests and preferred programming languages. It searches GitHub for active repositories, ranks the results, and displays relevant open issues.
 
 ## How to Run
 

@@ -7,32 +7,29 @@ import { runMatcher } from "../services/matcher-service.js";
 import type { UserProfile } from "../types/index.js";
 import { GitHubSearchError } from "../clients/github-search-error.js";
 
-interface IssuesRequest { repositories: string[]; experience: string }
+interface IssuesRequest { repositories: string[] }
 
 const text = (maxLength: number) => ({ type: "string", maxLength });
 
 const profileSchema = {
   type: "object",
-  required: ["tech_stack", "interests", "skill_level", "open_source_experience"],
+  required: ["tech_stack", "interests"],
   properties: {
     tech_stack: { type: "array", maxItems: 5, items: text(50) },
     interests: text(2_000),
-    skill_level: text(50),
-    open_source_experience: text(50),
   },
 };
 
 // Names become part of a GitHub API path, so "." and ".." must never get through.
 const issuesSchema = {
   type: "object",
-  required: ["repositories", "experience"],
+  required: ["repositories"],
   properties: {
     repositories: {
       type: "array",
       maxItems: 20,
       items: { type: "string", pattern: "^[A-Za-z0-9_-]{1,100}/(?!\\.{1,2}$)[A-Za-z0-9._-]{1,100}$" },
     },
-    experience: text(50),
   },
 };
 
@@ -111,11 +108,11 @@ export function buildApp(staticRoot = process.env.STATIC_ROOT) {
       schema: { body: issuesSchema },
       config: { rateLimit: { max: 30, timeWindow: 60_000 } },
     }, async (request) => {
-      const { repositories, experience } = request.body;
+      const { repositories } = request.body;
       const entries = await mapWithConcurrency(repositories, 20, async (fullName) => {
         const [owner, name] = fullName.split("/") as [string, string];
         try {
-          return [[fullName, serializeIssues(await fetchIssues({ owner: { login: owner }, name }, experience))]] as const;
+          return [[fullName, serializeIssues(await fetchIssues({ owner: { login: owner }, name }))]] as const;
         } catch {
           // Leaving the repository out tells the page to offer a retry.
           return [];

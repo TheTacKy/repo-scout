@@ -5,7 +5,7 @@ import { findRepos } from '../src/services/repository-service.js';
 import { GitHubSearchError } from '../src/clients/github-search-error.js';
 import type { GitHubRepo, Persona } from '../src/types/index.js';
 const search = vi.mocked(searchRepositories);
-const persona: Persona = { stack: ['Python'], level: 'beginner', interests: 'game development', experience: 'none', extracted_keywords: ['game development'] };
+const persona: Persona = { stack: ['Python'], interests: 'game development', extracted_keywords: ['game development'] };
 const repo: GitHubRepo = { id: 1, name: 'game', full_name: 'example/game', html_url: 'https://github.com/example/game', stargazers_count: 10, language: 'Python', owner: { login: 'example' } };
 beforeEach(() => vi.resetAllMocks());
 describe('repository discovery', () => {

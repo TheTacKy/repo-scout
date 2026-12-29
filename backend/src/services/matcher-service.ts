@@ -3,9 +3,15 @@ import { fetchIssues, mapWithConcurrency } from "./issue-service.js";
 import { rankRepos } from "./ranking-service.js";
 import { generateRecommendations } from "./recommendation-service.js";
 import { findRepos } from "./repository-service.js";
-import type { GitHubIssue, Persona, UserProfile } from "../types/index.js";
+import type { GitHubIssue, GitHubRepo, Persona, UserProfile } from "../types/index.js";
 
 const elapsed = (started: number) => ((performance.now() - started) / 1_000).toFixed(4);
+
+// Visitors come to find something to work on. The sort is stable, so each group keeps its ranked order.
+function openIssuesFirst(repos: GitHubRepo[]): GitHubRepo[] {
+  const hasIssues = (repo: GitHubRepo) => repo.has_issues !== false && (repo.open_issues_count ?? 0) > 0;
+  return [...repos].sort((a, b) => Number(hasIssues(b)) - Number(hasIssues(a)));
+}
 
 export async function runMatcher(profile: UserProfile, includeIssues = true) {
   const totalStarted = performance.now();
@@ -15,9 +21,7 @@ export async function runMatcher(profile: UserProfile, includeIssues = true) {
 
   const persona: Persona = {
     stack: profile.tech_stack,
-    level: profile.skill_level,
     interests: profile.interests,
-    experience: profile.open_source_experience,
     extracted_keywords: keywords,
   };
 
@@ -26,12 +30,12 @@ export async function runMatcher(profile: UserProfile, includeIssues = true) {
   console.log(`[MATCHER] repository_search total_time=${elapsed(started)}s returned=${repos.length}`);
 
   started = performance.now();
-  const rankedRepos = (await rankRepos(repos, persona)).slice(0, 50);
+  const rankedRepos = openIssuesFirst(await rankRepos(repos, persona)).slice(0, 50);
   console.log(`[MATCHER] repository_ranking total_time=${elapsed(started)}s returned=${rankedRepos.length}`);
 
   const issues = new Map<string, GitHubIssue[]>();
   if (includeIssues && rankedRepos.length) {
-    const results = await mapWithConcurrency(rankedRepos, 20, (repo) => fetchIssues(repo, persona.experience).catch(() => []));
+    const results = await mapWithConcurrency(rankedRepos, 20, (repo) => fetchIssues(repo).catch(() => []));
     rankedRepos.forEach((repo, index) => issues.set(repo.full_name, results[index] ?? []));
   }
 

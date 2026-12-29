@@ -2,14 +2,13 @@
 export interface UserProfile {
   tech_stack: string[]
   interests: string
-  skill_level: string
-  open_source_experience: string
 }
 export interface Issue {
   title: string
   url: string
   number: number
   state: string
+  good_first_issue: boolean
 }
 export interface Repository {
   name: string
@@ -22,11 +21,6 @@ export interface Repository {
   issues: Issue[]
   issues_count: number
   issuesLoaded?: boolean
-}
-export interface PaginationData {
-  total_pages: number
-  total_repos: number
-  current_page: number
 }
 export type IssueState = 'loading' | 'done' | 'error'
 export type IssueStates = Record<string, IssueState>

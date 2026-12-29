@@ -1,31 +1,28 @@
 import { useState, useEffect, useRef } from 'react'
-import type { ChangeEvent } from 'react'
+import type { KeyboardEvent } from 'react'
 import type { UserProfile, Repository, IssueStates, MatchResponse, IssuesResponse } from '../types'
 import Cookies from 'js-cookie'
-import RepositoryList from '../components/RepositoryList'
+import Project, { ProjectPlaceholder } from '../components/Project'
 import Pagination from '../components/Pagination'
+import { ArrowIcon } from '../components/Icons'
 import LanguageAutocomplete, { MAX_LANGUAGES } from '../components/LanguageAutocomplete'
 
 const API = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
 const SIZE = 12
-const defaults: UserProfile = { tech_stack: [], interests: '', skill_level: '', open_source_experience: '' }
+const defaults: UserProfile = { tech_stack: [], interests: '' }
 const examples = ['Accessible web apps', 'Tools for game developers', 'Python for climate science']
 function initialProfile(): UserProfile {
   try {
     const saved: unknown = JSON.parse(Cookies.get('formData') || 'null')
-    if (saved && typeof saved === 'object' && 'tech_stack' in saved && Array.isArray(saved.tech_stack) && saved.tech_stack.every((x: unknown) => typeof x === 'string') && 'interests' in saved && typeof saved.interests === 'string' && 'skill_level' in saved && typeof saved.skill_level === 'string' && 'open_source_experience' in saved && typeof saved.open_source_experience === 'string') {
-      return { tech_stack: saved.tech_stack.slice(0, MAX_LANGUAGES), interests: saved.interests, skill_level: saved.skill_level, open_source_experience: saved.open_source_experience }
+    if (saved && typeof saved === 'object' && 'tech_stack' in saved && Array.isArray(saved.tech_stack) && saved.tech_stack.every((x: unknown) => typeof x === 'string') && 'interests' in saved && typeof saved.interests === 'string') {
+      return { tech_stack: saved.tech_stack.slice(0, MAX_LANGUAGES), interests: saved.interests }
     }
   } catch { /* Ignore outdated saved preferences. */ }
   return defaults
 }
-function scrollToResults() {
-  requestAnimationFrame(() => document.getElementById('recommended-repositories')?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }))
-}
 export default function Search() {
   const [formData, setFormData] = useState(initialProfile)
   const [submitted, setSubmitted] = useState<UserProfile | null>(null)
-
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [repos, setRepos] = useState<Repository[] | null>(null)
@@ -35,13 +32,14 @@ export default function Search() {
   const controllers = useRef(new Set<AbortController>())
   const pending = useRef(new Set<string>())
   const interestsRef = useRef<HTMLTextAreaElement>(null)
+  const mainRef = useRef<HTMLElement>(null)
+  const resultsRef = useRef<HTMLHeadingElement>(null)
   useEffect(() => { Cookies.set('formData', JSON.stringify(formData), { expires: 7 }) }, [formData])
   useEffect(() => {
     const active = controllers.current
     return () => { generation.current += 1; active.forEach(controller => controller.abort()) }
   }, [])
-  const loadIssues = async (candidates: Repository[], profile: UserProfile | null, id: number, retry = false) => {
-    if (!profile) return
+  const loadIssues = async (candidates: Repository[], id: number, retry = false) => {
     const missing = candidates.filter(repo => !repo.issuesLoaded && !pending.current.has(repo.full_name) && (retry || !issueStates[repo.full_name]))
     if (!missing.length) return
     const names = new Set(missing.map(repo => repo.full_name))
@@ -51,7 +49,7 @@ export default function Search() {
     controllers.current.add(controller)
     const timer = setTimeout(() => controller.abort(), 15000)
     try {
-      const response = await fetch(`${API}/issues/batch`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal, body: JSON.stringify({ repositories: [...names], experience: profile.open_source_experience }) })
+      const response = await fetch(`${API}/issues/batch`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal, body: JSON.stringify({ repositories: [...names] }) })
       if (!response.ok) throw new Error('Issue request failed')
       const data: IssuesResponse = await response.json()
       if (id !== generation.current) return
@@ -66,13 +64,14 @@ export default function Search() {
     }
   }
   const search = async (profile: UserProfile) => {
-    if (!profile.interests.trim()) { setError('Tell us what you would like to work on.'); return }
+    const blank = !profile.interests.trim()
+    interestsRef.current?.setCustomValidity(blank ? 'Say what you want to work on.' : '')
+    if (blank) { interestsRef.current?.reportValidity(); return }
     controllers.current.forEach(controller => controller.abort())
     pending.current.clear()
     const id = ++generation.current
     const snapshot = { ...profile, tech_stack: [...profile.tech_stack] }
     setSubmitted(snapshot); setLoading(true); setError(null); setRepos(null); setPage(1); setIssueStates({})
-    scrollToResults()
     const controller = new AbortController()
     controllers.current.add(controller)
     const timer = setTimeout(() => controller.abort(), 30000)
@@ -81,62 +80,87 @@ export default function Search() {
       const response = await fetch(`${API}/match?include_issues=false`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal, body: JSON.stringify(snapshot) })
       if (!response.ok) {
         const failure = await response.json().catch(() => null)
-        throw new Error(failure?.detail || 'We couldn’t complete your search. Please try again.')
+        throw new Error(failure?.detail || 'The search didn’t finish. Please try again.')
       }
       const data: MatchResponse = await response.json()
-      if (!Array.isArray(data.recommendations)) throw new Error('We received an unexpected response. Please try again.')
+      if (!Array.isArray(data.recommendations)) throw new Error('The search didn’t finish. Please try again.')
       if (id !== generation.current) return
       const next = data.recommendations.map(repo => ({ ...repo, issues: [], issuesLoaded: false }))
       setRepos(next); setLoading(false)
       console.log(`[FRONTEND] repositories_received total_time=${((performance.now() - started) / 1000).toFixed(4)}s`)
-      void loadIssues(next.slice(0, SIZE), snapshot, id, true)
+      void loadIssues(next.slice(0, SIZE), id, true)
     } catch (err) {
-      if (id === generation.current) setError(err instanceof Error && err.name === 'AbortError' ? 'This search took too long. Try again or use a more specific interest.' : err instanceof Error ? err.message : 'We couldn’t complete your search. Please try again.')
+      if (id === generation.current) setError(err instanceof Error && err.name === 'AbortError' ? 'It took too long. Try again, or describe something more specific.' : err instanceof Error ? err.message : 'The search didn’t finish. Please try again.')
     } finally {
       clearTimeout(timer); controllers.current.delete(controller)
       if (id === generation.current) setLoading(false)
     }
   }
-  const editSearch = () => { requestAnimationFrame(() => interestsRef.current?.focus()) }
-  const changePage = (next: number) => { if (!repos || !submitted) return; setPage(next); void loadIssues(repos.slice((next - 1) * SIZE, next * SIZE), submitted, generation.current); scrollToResults() }
-  const change = (e: ChangeEvent<HTMLTextAreaElement | HTMLSelectElement>) => setFormData(prev => ({ ...prev, [e.target.name]: e.target.value }))
-  const pagination = repos ? { total_pages: Math.ceil(repos.length / SIZE), total_repos: repos.length, current_page: page } : null
+  const changePage = (next: number) => {
+    if (!repos) return
+    setPage(next)
+    void loadIssues(repos.slice((next - 1) * SIZE, next * SIZE), generation.current)
+    // Take keyboard and screen reader users to the top of the new page too.
+    resultsRef.current?.focus({ preventScroll: true })
+    resultsRef.current?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  }
+  const submitOnEnter = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit() }
+  }
+  // The pressed button disappears when the search starts, so keep keyboard focus next to the results.
+  const searchFromPage = (profile: UserProfile) => {
+    mainRef.current?.focus({ preventScroll: true })
+    void search(profile)
+  }
+  const tryExample = (interests: string) => {
+    const profile = { ...formData, interests }
+    setFormData(profile)
+    searchFromPage(profile)
+  }
+  const started = submitted !== null
+  const count = repos?.length ?? 0
+  const summary = loading ? 'Searching GitHub. This takes a few seconds.' : !repos ? '' : count ? `${count} ${count === 1 ? 'project' : 'projects'}, those with open issues first` : 'No projects matched'
+
   return (
-    <div className="site-shell">
-      <a href="#search-form" className="skip-link">Skip to search</a>
-      <header className="site-header">
-        <a href="/" className="brand"><span className="brand-mark" aria-hidden="true">⌘</span> repo<span className="brand-light">scout</span><span className="brand-dot">.</span></a>
-        <a className="header-link" href="https://github.com" target="_blank" rel="noreferrer">Explore GitHub <span aria-hidden="true">↗</span></a>
+    <div className={started ? 'page has-results' : 'page'}>
+      <header className="search">
+        <a href="/" className="wordmark">Repo Scout</a>
+        <form onSubmit={e => { e.preventDefault(); if (!loading) void search(formData) }}>
+          <h1><label htmlFor="interests">What do you want to work on?</label></h1>
+          <div className="search-bar">
+            <textarea ref={interestsRef} id="interests" rows={1} maxLength={2000} required value={formData.interests} onKeyDown={submitOnEnter} onChange={e => { e.target.setCustomValidity(''); setFormData(prev => ({ ...prev, interests: e.target.value })) }} placeholder="A topic, a game, a tool you wish existed" />
+            <button type="submit" disabled={loading}>{loading ? 'Searching' : 'Find projects'}<ArrowIcon /></button>
+          </div>
+          <LanguageAutocomplete value={formData.tech_stack} onChange={tech_stack => setFormData(prev => ({ ...prev, tech_stack }))} />
+        </form>
       </header>
-      <main className="main-content">
-        <section className={`intro ${submitted ? 'intro-compact' : ''}`}>
-          <h1>Find your corner of<br /><span>open source.</span></h1>
-        </section>
-        <section id="search-form" className="search-panel" aria-label="Find repositories">
-          <form onSubmit={e => { e.preventDefault(); void search(formData) }}>
-            <div className="panel-heading"><div><span className="eyebrow">THE STARTING POINT</span><h2>What would you like to build?</h2></div></div>
-            <label htmlFor="interests">Interests & goals</label>
-            <textarea ref={interestsRef} id="interests" name="interests" value={formData.interests} onChange={change} rows={2} maxLength={2000} required placeholder="e.g. I’d love to build accessible web apps with React…" />
-            <div className="example-row"><span>Try an idea</span>{examples.map(example => <button type="button" key={example} onClick={() => { setFormData(prev => ({ ...prev, interests: example })); interestsRef.current?.focus() }}>{example} <span aria-hidden="true">↗</span></button>)}</div>
-            <div className="form-divider" />
-            <LanguageAutocomplete value={formData.tech_stack} onChange={tech_stack => setFormData(prev => ({ ...prev, tech_stack }))} />
-            <div className="experience-grid">
-              <div><label htmlFor="skill_level">Programming experience</label><select required id="skill_level" name="skill_level" value={formData.skill_level} onChange={change}><option value="">Choose your level</option><option value="beginner">Beginner</option><option value="intermediate">Intermediate</option><option value="advanced">Advanced</option><option value="expert">Expert</option></select></div>
-              <div><label htmlFor="open_source_experience">Open-source experience</label><select required id="open_source_experience" name="open_source_experience" value={formData.open_source_experience} onChange={change}><option value="">Choose your experience</option><option value="none">My first contribution</option><option value="some">A few contributions</option><option value="experienced">Regular contributor</option><option value="maintainer">Project maintainer</option></select></div>
-            </div>
-            <div className="form-footer"><button className="primary-button" disabled={loading} type="submit">{loading ? 'Finding your projects…' : 'Find my next project'} <span aria-hidden="true">→</span></button></div>
-          </form>
-        </section>
-        {error && <div role="alert" className="error-panel"><div><strong>Let’s try that again</strong><p>{error}</p></div>{submitted && <button className="secondary-button" onClick={() => search(submitted)}>Retry search</button>}</div>}
-        {(loading || repos !== null) && <>
-          <RepositoryList repositories={repos?.slice((page - 1) * SIZE, page * SIZE)} pagination={pagination} loading={loading} issueStates={issueStates} languages={submitted?.tech_stack || []} onEdit={editSearch} onRetryIssues={repo => loadIssues([repo], submitted, generation.current, true)} />
-          <Pagination pagination={pagination} currentPage={page} onPageChange={changePage} loading={loading} />
-        </>}
+
+      <main ref={mainRef} tabIndex={-1}>
+        <p role="status" className="visually-hidden">{summary}</p>
+        {error && <div role="alert" className="error">
+          <p><strong>The search didn’t work.</strong> {error}</p>
+          {submitted && <button className="button" onClick={() => searchFromPage(submitted)}>Search again</button>}
+        </div>}
+
+        {!started && <section className="signpost" aria-labelledby="examples">
+          <h2 id="examples">Not sure yet? Follow one of these.</h2>
+          <ul>{examples.map(example => <li key={example}><button className="sign" onClick={() => tryExample(example)}><span>{example}</span></button></li>)}</ul>
+        </section>}
+
+        {(loading || repos) && <section aria-label="Results" aria-busy={loading}>
+          <h2 ref={resultsRef} tabIndex={-1} className="results-heading">{summary}</h2>
+          {loading && <ul>{[0, 1, 2, 3].map(i => <ProjectPlaceholder key={i} />)}</ul>}
+          {repos && !count && <div className="empty">
+            <p>Try fewer or broader words{submitted?.tech_stack.length ? ', or remove a language' : ''}. Only projects updated in the last six months are included.</p>
+            <button className="button" onClick={() => interestsRef.current?.focus()}>Change the search</button>
+          </div>}
+          {repos && count > 0 && <>
+            <ul>{repos.slice((page - 1) * SIZE, page * SIZE).map(repo => <Project key={repo.full_name} repo={repo} issueState={issueStates[repo.full_name]} onRetry={() => loadIssues([repo], generation.current, true)} />)}</ul>
+            <Pagination page={page} pages={Math.ceil(count / SIZE)} onChange={changePage} />
+          </>}
+        </section>}
       </main>
+      <footer><p>Projects come from GitHub search. An AI model helps put them in order.</p></footer>
     </div>
   )
 }
-
-
-
-
