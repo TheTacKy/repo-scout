@@ -87,6 +87,20 @@ describe('rate limits', () => {
   });
 });
 
+describe('security headers', () => {
+  it.each(['/health', '/nope', '/%zz'])('are set on %s', async (url) => {
+    const { headers } = await app.inject(url);
+    expect(headers['content-security-policy']).toContain("default-src 'none'");
+    expect(headers['content-security-policy']).toContain("frame-ancestors 'none'");
+    expect(headers['content-security-policy']).not.toContain('unsafe');
+    expect(headers).toMatchObject({ 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' });
+  });
+  it('are set on cross-origin preflight answers', async () => {
+    const { headers } = await app.inject({ method: 'OPTIONS', url: '/match', headers: { origin: 'http://localhost:5173', 'access-control-request-method': 'POST' } });
+    expect(headers).toMatchObject({ 'access-control-allow-origin': 'http://localhost:5173', 'x-content-type-options': 'nosniff' });
+  });
+});
+
 describe('errors', () => {
   it('explains invalid input without showing validation internals', async () => {
     expect((await match({ ...profile, interests: 'x'.repeat(2001) })).json().detail).toBe('Please use up to 5 languages and 2,000 characters of interests.');

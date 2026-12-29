@@ -4,18 +4,23 @@ import type { UserProfile, Repository, IssueStates, MatchResponse, IssuesRespons
 import Cookies from 'js-cookie'
 import Project, { ProjectPlaceholder } from '../components/Project'
 import Pagination from '../components/Pagination'
+import Summits from '../components/Summits'
 import { ArrowIcon } from '../components/Icons'
+import { findLanguage } from '../languages'
 import LanguageAutocomplete, { MAX_LANGUAGES } from '../components/LanguageAutocomplete'
 
 const API = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
 const SIZE = 12
+const guide = 'https://opensource.guide/how-to-contribute/'
 const defaults: UserProfile = { tech_stack: [], interests: '' }
 const examples = ['Accessible web apps', 'Tools for game developers', 'Python for climate science']
 function initialProfile(): UserProfile {
   try {
     const saved: unknown = JSON.parse(Cookies.get('formData') || 'null')
     if (saved && typeof saved === 'object' && 'tech_stack' in saved && Array.isArray(saved.tech_stack) && saved.tech_stack.every((x: unknown) => typeof x === 'string') && 'interests' in saved && typeof saved.interests === 'string') {
-      return { tech_stack: saved.tech_stack.slice(0, MAX_LANGUAGES), interests: saved.interests }
+      // Older versions offered names GitHub does not use, such as Bash.
+      const languages = saved.tech_stack.map((x: string) => findLanguage(x)).filter((x: string | undefined) => x !== undefined)
+      return { tech_stack: [...new Set<string>(languages)].slice(0, MAX_LANGUAGES), interests: saved.interests }
     }
   } catch { /* Ignore outdated saved preferences. */ }
   return defaults
@@ -122,9 +127,12 @@ export default function Search() {
   const summary = loading ? 'Searching GitHub. This takes a few seconds.' : !repos ? '' : count ? `${count} ${count === 1 ? 'project' : 'projects'}, those with open issues first` : 'No projects matched'
 
   return (
-    <div className={started ? 'page has-results' : 'page'}>
+    <div className={started ? 'page has-results' : 'page home'}>
       <header className="search">
-        <a href="/" className="wordmark">Repo Scout</a>
+        <div className="masthead">
+          <a href="/" className="wordmark">Repo Scout</a>
+          <a href={guide} target="_blank" rel="noreferrer">Your first contribution<span className="visually-hidden"> (guide, opens in a new tab)</span></a>
+        </div>
         <form onSubmit={e => { e.preventDefault(); if (!loading) void search(formData) }}>
           <h1><label htmlFor="interests">What do you want to work on?</label></h1>
           <div className="search-bar">
@@ -142,10 +150,7 @@ export default function Search() {
           {submitted && <button className="button" onClick={() => searchFromPage(submitted)}>Search again</button>}
         </div>}
 
-        {!started && <section className="signpost" aria-labelledby="examples">
-          <h2 id="examples">Not sure yet? Follow one of these.</h2>
-          <ul>{examples.map(example => <li key={example}><button className="sign" onClick={() => tryExample(example)}><span>{example}</span></button></li>)}</ul>
-        </section>}
+        {!started && <Summits examples={examples} onPick={tryExample} />}
 
         {(loading || repos) && <section aria-label="Results" aria-busy={loading}>
           <h2 ref={resultsRef} tabIndex={-1} className="results-heading">{summary}</h2>
@@ -160,7 +165,10 @@ export default function Search() {
           </>}
         </section>}
       </main>
-      <footer><p>Projects come from GitHub search. An AI model helps put them in order.</p></footer>
+      <footer>
+        <p>New to open source? Read <a href={guide} target="_blank" rel="noreferrer">How to Contribute to Open Source<span className="visually-hidden"> (opens in a new tab)</span></a> from GitHub’s Open Source Guides, then practise with <a href="https://github.com/firstcontributions/first-contributions" target="_blank" rel="noreferrer">First Contributions<span className="visually-hidden"> (opens in a new tab)</span></a>.</p>
+        <p>Projects come from GitHub search. An AI model helps put them in order.</p>
+      </footer>
     </div>
   )
 }

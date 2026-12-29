@@ -44,7 +44,15 @@ function clientIp(request: FastifyRequest): string {
   return normalizeIP(request.ip);
 }
 
+// The page loads only its own files, so everything else is refused.
+const securityHeaders = {
+  "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+};
+
 function sendError(error: FastifyError | GitHubSearchError | null, request: FastifyRequest, reply: FastifyReply) {
+  reply.headers(securityHeaders); // Malformed URLs fail before any hook runs.
   if (error instanceof GitHubSearchError) {
     return reply.code(error.statusCode).send({ code: error.code, detail: error.message });
   }
@@ -78,14 +86,15 @@ export function buildApp(staticRoot = process.env.STATIC_ROOT) {
     }
     return reply.code(404).send({ code: "NOT_FOUND", detail: "Not found." });
   });
+  // Before cors, which answers preflight requests itself.
+  app.addHook("onRequest", async (request, reply) => {
+    reply.headers(securityHeaders);
+    request.routeOptions.config.startedAt = performance.now();
+  });
   app.register(cors, {
     origin: ["http://localhost:5173", "http://127.0.0.1:5173"],
     methods: ["POST"],
     allowedHeaders: ["content-type"],
-  });
-
-  app.addHook("onRequest", async (request) => {
-    request.routeOptions.config.startedAt = performance.now();
   });
   app.addHook("onResponse", async (request, reply) => {
     const started = request.routeOptions.config.startedAt as number | undefined;
