@@ -14,10 +14,11 @@ const headers: Record<string, string> = {
 
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 
-async function githubGet<T>(url: string, timeout: number): Promise<{ status: number; data: T; responseHeaders: Record<string, string | string[] | undefined> }> {
+async function githubRequest<T>(url: string, timeout: number, body?: unknown): Promise<{ status: number; data: T; responseHeaders: Record<string, string | string[] | undefined> }> {
   const response = await request(url, {
-    method: "GET",
-    headers,
+    method: body ? "POST" : "GET",
+    headers: body ? { ...headers, "Content-Type": "application/json" } : headers,
+    ...(body ? { body: JSON.stringify(body) } : {}),
     dispatcher: agent,
     headersTimeout: timeout,
     bodyTimeout: timeout,
@@ -36,7 +37,7 @@ export async function searchRepositories(query: string, perPage = 50): Promise<G
   const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(query)}&sort=stars&per_page=${perPage}`;
   const started = performance.now();
   try {
-    const response = await githubGet<{ items?: GitHubRepo[]; total_count?: number }>(url, 8_000);
+    const response = await githubRequest<{ items?: GitHubRepo[]; total_count?: number }>(url, 8_000);
     console.log(`[GITHUB_API] search_repositories status=${response.status} time=${secondsSince(started)}s`);
     if (response.status === 401) {
       throw new GitHubSearchError("GitHub authentication failed. Check the backend GITHUB_TOKEN.", "GITHUB_AUTH_FAILED");
@@ -62,16 +63,53 @@ export async function getOpenIssues(owner: string, repo: string): Promise<GitHub
   const cacheKey = `v1:issues:${owner.toLowerCase()}/${repo.toLowerCase()}`;
   const cached = await getJson<GitHubIssue[]>(cacheKey);
   if (cached) return cached;
-  const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues?state=open&per_page=20&sort=updated&direction=desc`;
-  const response = await githubGet<GitHubIssue[]>(url, 5_000);
+  const load = (count: number) => githubRequest<GitHubIssue[]>(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues?state=open&per_page=${count}&sort=updated&direction=desc`, 5_000);
+  const isIssue = (item: GitHubIssue) => !("pull_request" in item);
+  const response = await load(20);
   // Moved, missing, disabled or blocked: trying again would not help, so there is nothing to show.
   if ([301, 404, 410, 451].includes(response.status)) return [];
   if (response.status !== 200 || !Array.isArray(response.data)) {
     throw new Error(`GitHub issue request failed (HTTP ${response.status})`);
   }
-  const issues = response.data.filter((issue) => !("pull_request" in issue));
+  let issues = response.data.filter(isIssue);
+  // GitHub mixes pull requests in. In a busy project they can push nearly all issues off the first page.
+  if (response.data.length === 20 && issues.length < 5) {
+    const more = await load(100).catch(() => null);
+    if (more?.status === 200 && Array.isArray(more.data)) issues = more.data.filter(isIssue);
+    else if (issues.length) {
+      console.log(`[GITHUB_API] issues second page status=${more?.status ?? "failed"}, showing the first`);
+      return issues; // Better than nothing, but not worth keeping.
+    } else throw new Error("GitHub issue request failed (second page)");
+  }
   await setJson(cacheKey, issues, 600);
   return issues;
+}
+
+/**
+ * Counts open issues without pull requests, by repository id. One request covers up to 100 repositories.
+ * Null if GitHub cannot say, for example without a token. A repository it says nothing about is left out.
+ */
+export async function countOpenIssues(repos: GitHubRepo[]): Promise<Map<number, number> | null> {
+  const ids = repos.flatMap((repo) => repo.node_id ?? []).slice(0, 100).sort();
+  if (!config.githubToken || !ids.length) return null;
+  const cacheKey = `v1:issue-counts:${digest(ids.join())}`;
+  const cached = await getJson<[number, number][]>(cacheKey);
+  if (cached) return new Map(cached);
+  const started = performance.now();
+  try {
+    const query = "query($ids:[ID!]!){nodes(ids:$ids){... on Repository{databaseId issues(states:OPEN){totalCount}}}}";
+    type Node = { databaseId?: number; issues?: { totalCount: number } } | null;
+    const response = await githubRequest<{ data?: { nodes?: Node[] }; errors?: { type?: string }[] }>("https://api.github.com/graphql", 4_000, { query, variables: { ids } });
+    const nodes = response.data.data?.nodes;
+    console.log(`[GITHUB_API] count_open_issues status=${response.status} error=${response.data.errors?.[0]?.type ?? "none"} time=${secondsSince(started)}s`);
+    if (response.status !== 200 || !Array.isArray(nodes)) return null;
+    const counts = nodes.flatMap((node): [number, number][] => node?.databaseId && node.issues ? [[node.databaseId, node.issues.totalCount]] : []);
+    await setJson(cacheKey, counts, 1_200);
+    return new Map(counts);
+  } catch {
+    console.log(`[GITHUB_API] count_open_issues failed after ${secondsSince(started)}s`);
+    return null;
+  }
 }
 
 function secondsSince(started: number): string {

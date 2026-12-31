@@ -1,18 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-vi.mock('../src/clients/github-client.js', () => ({ searchRepositories: vi.fn() }));
+vi.mock('../src/clients/github-client.js', () => ({ searchRepositories: vi.fn(), countOpenIssues: vi.fn() }));
 import { searchRepositories } from '../src/clients/github-client.js';
 import { findRepos } from '../src/services/repository-service.js';
 import { GitHubSearchError } from '../src/clients/github-search-error.js';
 import type { GitHubRepo, Persona } from '../src/types/index.js';
 const search = vi.mocked(searchRepositories);
 const persona: Persona = { stack: ['Python'], interests: 'game development', extracted_keywords: ['game development'] };
-const repo: GitHubRepo = { id: 1, name: 'game', full_name: 'example/game', html_url: 'https://github.com/example/game', stargazers_count: 10, language: 'Python', owner: { login: 'example' } };
+const repo: GitHubRepo = { id: 1, name: 'game', full_name: 'example/game', html_url: 'https://github.com/example/game', stargazers_count: 10, open_issues_count: 3, pushed_at: new Date().toISOString(), language: 'Python', owner: { login: 'example' } };
 beforeEach(() => vi.resetAllMocks());
 describe('repository discovery', () => {
-  it('separates qualifiers with spaces and trusts the pushed-date filter', async () => {
+  it('separates qualifiers with spaces and asks for stars and recent code', async () => {
     search.mockResolvedValue([repo]);
     await expect(findRepos(persona)).resolves.toEqual([repo]);
-    expect(search.mock.calls[0]![0]).toMatch(/^"game development" is:public archived:false pushed:>\d{4}-\d{2}-\d{2} language:"python"$/);
+    expect(search.mock.calls[0]![0]).toMatch(/^"game development" is:public archived:false stars:>=10 pushed:>\d{4}-\d{2}-\d{2} language:"python"$/);
   });
   it('propagates upstream failure if no repositories can be returned', async () => {
     const error = new GitHubSearchError('Unavailable', 'GITHUB_SEARCH_UNAVAILABLE', 503);
@@ -59,14 +59,14 @@ describe('repository discovery', () => {
     expect(queries()).toEqual(['"accessible web apps"', 'accessible web good-first-issues:>0']);
   });
   it('widens the search when few established projects are found', async () => {
-    search.mockResolvedValueOnce(projects(11, 0)).mockResolvedValueOnce([]).mockResolvedValueOnce(projects(12, 500, 100));
+    search.mockResolvedValueOnce(projects(11, 20)).mockResolvedValueOnce([]).mockResolvedValueOnce(projects(12, 500, 100));
     const result = await findRepos({ stack: [], interests: '', extracted_keywords: ['accessible web apps'] });
     expect(queries()[2]).toBe('accessible web');
     expect(result).toHaveLength(12);
     expect(result.every(item => item.stargazers_count === 500)).toBe(true);
   });
   it('keeps small projects, after established ones, when there is little else', async () => {
-    search.mockResolvedValueOnce([...projects(2, 1), ...projects(1, 90, 50)]).mockResolvedValue([]);
+    search.mockResolvedValueOnce([...projects(2, 10), ...projects(1, 90, 50)]).mockResolvedValue([]);
     expect((await findRepos({ stack: [], interests: '', extracted_keywords: ['niche topic'] })).map(item => item.id)).toEqual([50, 1, 2]);
   });
   it('does not search for a word that only says "software" next to a real topic', async () => {

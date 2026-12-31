@@ -7,11 +7,9 @@ import type { GitHubIssue, GitHubRepo, Persona, UserProfile } from "../types/ind
 
 const elapsed = (started: number) => ((performance.now() - started) / 1_000).toFixed(4);
 
-// Visitors come to find something to work on, in a project other people use. The sort is stable, so each group keeps its ranked order.
-function openIssuesFirst(repos: GitHubRepo[]): GitHubRepo[] {
-  const hasIssues = (repo: GitHubRepo) => repo.has_issues !== false && (repo.open_issues_count ?? 0) > 0;
-  const tier = (repo: GitHubRepo) => 2 * Number(hasIssues(repo)) + Number(isEstablished(repo));
-  return [...repos].sort((a, b) => tier(b) - tier(a));
+// The sort is stable, so each group keeps its ranked order.
+function establishedFirst(repos: GitHubRepo[]): GitHubRepo[] {
+  return [...repos].sort((a, b) => Number(isEstablished(b)) - Number(isEstablished(a)));
 }
 
 export async function runMatcher(profile: UserProfile, includeIssues = true) {
@@ -31,7 +29,7 @@ export async function runMatcher(profile: UserProfile, includeIssues = true) {
   console.log(`[MATCHER] repository_search total_time=${elapsed(started)}s returned=${repos.length}`);
 
   started = performance.now();
-  const rankedRepos = openIssuesFirst(await rankRepos(repos, persona)).slice(0, 50);
+  const rankedRepos = establishedFirst(await rankRepos(repos, persona)).slice(0, 50);
   console.log(`[MATCHER] repository_ranking total_time=${elapsed(started)}s returned=${rankedRepos.length}`);
 
   const issues = new Map<string, GitHubIssue[]>();
