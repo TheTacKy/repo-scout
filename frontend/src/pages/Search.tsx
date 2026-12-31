@@ -4,7 +4,8 @@ import type { UserProfile, Repository, IssueState, IssueStates, MatchResponse, I
 import Cookies from 'js-cookie'
 import Project, { ProjectPlaceholder } from '../components/Project'
 import Pagination from '../components/Pagination'
-import Summits from '../components/Summits'
+import Summits, { Signs } from '../components/Summits'
+import Flight from '../components/Flight'
 import { ArrowIcon } from '../components/Icons'
 import { findLanguage } from '../languages'
 import LanguageAutocomplete, { MAX_LANGUAGES } from '../components/LanguageAutocomplete'
@@ -13,7 +14,7 @@ const API = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
 const SIZE = 12
 const guide = 'https://opensource.guide/how-to-contribute/'
 const defaults: UserProfile = { tech_stack: [], interests: '' }
-const examples = ['Music players', 'Tools for game developers', 'Python for climate science']
+const examples = ['Game engines', 'Note-taking apps', 'Data visualization']
 function readProfile(saved: unknown): UserProfile | null {
   if (!saved || typeof saved !== 'object' || !('tech_stack' in saved) || !Array.isArray(saved.tech_stack) || !saved.tech_stack.every((x: unknown) => typeof x === 'string') || !('interests' in saved) || typeof saved.interests !== 'string') return null
   // Older versions offered names GitHub does not use, such as Bash.
@@ -159,15 +160,17 @@ export default function Search() {
     search(profile)
   }
   const tryExample = (interests: string) => {
+    window.scrollTo(0, 0) // On a phone the lower signs are far from where the results start.
     const profile = { ...formData, interests }
     setFormData(profile)
     searchFromPage(profile)
   }
   const count = repos?.length ?? 0
-  const summary = loading ? 'Searching GitHub. This takes a few seconds.' : !repos ? '' : count ? `${count} ${count === 1 ? 'project' : 'projects'}, those with open issues first` : 'No projects matched'
+  const flying = loading && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const summary = loading ? 'Searching GitHub. This takes a few seconds.' : !repos ? '' : count ? `${count} ${count === 1 ? 'project' : 'projects'}` : 'No projects matched'
 
   return (
-    <div className={started ? 'page' : 'page home'}>
+    <div className={started && !flying ? 'page' : 'page home'}>
       <header className="search">
         <div className="masthead">
           <a href="/" className="wordmark" onClick={goToFront}>Repo Scout</a>
@@ -192,11 +195,14 @@ export default function Search() {
 
         {!started && <Summits examples={examples} onPick={tryExample} />}
 
-        {started && (loading || repos) && <section aria-label="Results" aria-busy={loading}>
+        {flying && <section className="summits" aria-label="Results" aria-busy="true"><h2>{summary}</h2><Signs examples={examples} hidden /></section>}
+        {started && <Flight key={current} loading={flying} arrived={count > 0} />}
+
+        {started && !flying && (loading || repos) && <section aria-label="Results" aria-busy={loading}>
           <h2 ref={resultsRef} tabIndex={-1} className="results-heading">{summary}</h2>
           {loading && <ul>{[0, 1, 2, 3].map(i => <ProjectPlaceholder key={i} />)}</ul>}
           {repos && !count && <div className="empty">
-            <p>Try fewer or broader words{run?.profile.tech_stack.length ? ', or remove a language' : ''}. Only projects updated in the last six months are included.</p>
+            <p>Try fewer or broader words{run?.profile.tech_stack.length ? ', or remove a language' : ''}. Only active projects with open issues and at least 10 stars are included.</p>
             <button className="button" onClick={() => interestsRef.current?.focus()}>Change the search</button>
           </div>}
           {repos && count > 0 && <>

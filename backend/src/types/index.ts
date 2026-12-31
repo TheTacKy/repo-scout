@@ -22,6 +22,8 @@ export interface GitHubIssue {
 
 export interface GitHubRepo {
   id: number;
+  /** The same project's id in GitHub's GraphQL API. */
+  node_id?: string;
   name: string;
   full_name: string;
   html_url: string;
@@ -31,7 +33,12 @@ export interface GitHubRepo {
   topics?: string[];
   archived?: boolean;
   private?: boolean;
+  disabled?: boolean;
+  fork?: boolean;
+  is_template?: boolean;
   updated_at?: string;
+  /** When code was last pushed. Stars and comments change updated_at, but not this. */
+  pushed_at?: string;
   has_issues?: boolean;
   /** Includes open pull requests. */
   open_issues_count?: number;
